@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: support
+      POSTGRES_PASSWORD: support
+      POSTGRES_DB: support
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://support:support@postgres:5432/support
+      REDIS_URL: redis://redis:6379/0
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      FLASH_MODEL: ${FLASH_MODEL:-gemini-3.6-flash}
+      PRO_MODEL: ${PRO_MODEL:-gemini-3.1-pro}
+      FLASH_PRICE_IN: ${FLASH_PRICE_IN:-0.30}
+      FLASH_PRICE_OUT: ${FLASH_PRICE_OUT:-2.50}
+      PRO_PRICE_IN: ${PRO_PRICE_IN:-1.25}
+      PRO_PRICE_OUT: ${PRO_PRICE_OUT:-10.00}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.seed.seed &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  hf_cache:
